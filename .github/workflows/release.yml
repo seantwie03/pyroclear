@@ -1,0 +1,45 @@
+name: release
+
+# Builds a static Linux binary for each version tag and publishes it as the
+# tag's release. GitHub records each asset's SHA-256 digest, which installers
+# can pin.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      TARGET: x86_64-unknown-linux-musl
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: tag matches the version in Cargo.toml
+        run: |
+          version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[0].version')
+          test "v$version" = "$GITHUB_REF_NAME"
+
+      - name: static binary is built
+        run: |
+          rustup target add "$TARGET"
+          cargo build --release --locked --target "$TARGET"
+
+      - name: binary is packaged with its license
+        run: |
+          name="pyroclear-$GITHUB_REF_NAME-$TARGET"
+          mkdir "$name"
+          cp "target/$TARGET/release/pyroclear" LICENSE README.md "$name/"
+          tar -czf "$name.tar.gz" "$name"
+
+      - name: release is published
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          gh release create "$GITHUB_REF_NAME"
+          "pyroclear-$GITHUB_REF_NAME-$TARGET.tar.gz"
+          --verify-tag --title "pyroclear $GITHUB_REF_NAME"
+          --notes "Static x86_64 Linux build of $GITHUB_REF_NAME."
